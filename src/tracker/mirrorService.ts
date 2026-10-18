@@ -18,11 +18,35 @@ import {
 // hot; coalesce them instead of touching the disk on every globalState update.
 const FLUSH_DEBOUNCE_MS = 5_000
 
-async function writeJsonAtomic(filePath: string, value: unknown): Promise<void> {
+// Windows refuses a rename onto a file another process is renaming onto, or
+// has open (the CLI reading), with EPERM/EACCES/EBUSY. It clears in moments.
+const RENAME_RETRIES = 8
+
+async function renameRetrying(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fs.rename(from, to)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (attempt >= RENAME_RETRIES || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw err
+      await new Promise(r => setTimeout(r, 10 * (attempt + 1)))
+    }
+  }
+}
+
+export async function writeJsonAtomic(filePath: string, value: unknown): Promise<void> {
   // The CLI may read at any instant, so the file is only ever swapped in whole.
-  const tmp = `${filePath}.tmp`
-  await fs.writeFile(tmp, JSON.stringify(value, null, 2), "utf8")
-  await fs.rename(tmp, filePath)
+  // Every window's extension host writes the same day files, and each only
+  // serialises its own writes: a shared temp name let one host rename another's
+  // half-written temp into place. So each write has its own.
+  const tmp = `${filePath}.${process.pid}-${Math.random().toString(36).slice(2, 10)}.tmp`
+  try {
+    await fs.writeFile(tmp, JSON.stringify(value, null, 2), "utf8")
+    await renameRetrying(tmp, filePath)
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {})
+    throw err
+  }
 }
 
 export class MirrorService implements MirrorSink {

@@ -64,9 +64,27 @@ export const EXCLUDED_LANGUAGE_IDS = new Set(["go.sum", "go.work.sum", "log"])
 // Agent worktrees checked out inside the project. A file at
 // `<repo>/<marker>/<name>/<rel>` is the main project's `<repo>/<rel>` being
 // worked on elsewhere, so it is credited under that path. Only these two
-// layouts are recognised: Claude Code's `.claude/worktrees/` and the common
-// `.worktrees/` convention. Worktrees outside the workspace are not watched.
+// layouts are recognised by path: Claude Code's `.claude/worktrees/` and the
+// common `.worktrees/` convention. Linked worktrees anywhere else (a sibling
+// `../repo-feature` checkout) are found by `git worktree list` and registered
+// below by the tracker, which watches them too.
 const WORKTREE_PATTERN = /[\\/](?:\.claude[\\/]worktrees|\.worktrees)[\\/][^\\/]+(?=[\\/])/
+
+// Registered linked worktrees, longest root first. Never unregistered within a
+// session: a removed worktree's last events must still map (and be suppressed
+// because its `.git` file is gone).
+const linkedWorktrees: { key: string; main: string }[] = []
+
+export function registerWorktree(root: string, main: string): void {
+  const key = normalizePath(root)
+  if (linkedWorktrees.some(w => w.key === key)) return
+  linkedWorktrees.push({ key, main: main.replace(/[\\/]+$/, "") })
+  linkedWorktrees.sort((a, b) => b.key.length - a.key.length)
+}
+
+export function clearRegisteredWorktrees(): void {
+  linkedWorktrees.length = 0
+}
 
 export interface WorktreeInfo {
   root: string     // the worktree directory
@@ -76,10 +94,29 @@ export interface WorktreeInfo {
 
 export function worktreeInfo(fsPath: string): WorktreeInfo | null {
   const m = WORKTREE_PATTERN.exec(fsPath)
-  if (!m) return null
-  const end = m.index + m[0].length
-  const root = fsPath.slice(0, end)
-  return { root, gitFile: root + m[0][0] + ".git", mainPath: fsPath.slice(0, m.index) + fsPath.slice(end) }
+  if (m) {
+    const end = m.index + m[0].length
+    const root = fsPath.slice(0, end)
+    return { root, gitFile: root + m[0][0] + ".git", mainPath: fsPath.slice(0, m.index) + fsPath.slice(end) }
+  }
+  if (linkedWorktrees.length === 0) return null
+  // normalizePath keeps the length of a path with no trailing separator, so
+  // the key's length is also the raw root's length.
+  const key = normalizePath(fsPath)
+  const w = linkedWorktrees.find(x => key.startsWith(x.key + "/"))
+  if (!w) return null
+  const root = fsPath.slice(0, w.key.length)
+  const rest = fsPath.slice(w.key.length) // starts with a separator
+  return { root, gitFile: root + rest[0] + ".git", mainPath: w.main + rest }
+}
+
+// `git worktree add` / `remove` create or delete `.git/worktrees/<name>`
+// (and its `gitdir` file): the set of linked worktrees has changed.
+export function isWorktreeListSignal(posixPath: string): boolean {
+  const s = posixPath.split("/")
+  const i = s.indexOf(".git")
+  if (i < 0 || s[i + 1] !== "worktrees") return false
+  return i === s.length - 3 || (i === s.length - 4 && s[s.length - 1] === "gitdir")
 }
 
 // Judged on the path as the main project sees it: `.claude` stays excluded

@@ -102,6 +102,23 @@ export function parseBatch(out: Buffer, count: number, maxBytes = MAX_BLOB_BYTES
   return results
 }
 
+// `git worktree list --porcelain`: blank-line separated records, each starting
+// `worktree <path>`, the main checkout first. A bare main repository has no
+// checkout to credit linked work to, so it gives `main: null`.
+export interface WorktreeList { main: string | null; linked: string[] }
+
+export function parseWorktrees(text: string): WorktreeList {
+  const records = text.replace(/\r/g, "").split(/\n\n+/)
+    .map(r => r.split("\n"))
+    .filter(lines => lines[0].startsWith("worktree "))
+  if (records.length === 0) return { main: null, linked: [] }
+  const pathOf = (lines: string[]) => lines[0].slice("worktree ".length)
+  return {
+    main: records[0].includes("bare") ? null : pathOf(records[0]),
+    linked: records.slice(1).map(pathOf),
+  }
+}
+
 export const GIT_TIMEOUT_MS = 10_000
 const MAX_GIT_OUTPUT_BYTES = 32 * 1024 * 1024
 const BATCH_PATHS = 200
@@ -189,6 +206,15 @@ export class Git {
       return out.split("\n").map(l => l.replace(/\r$/, "").split(" ").slice(1).join(" ")).filter(Boolean)
     } catch {
       return []
+    }
+  }
+
+  // Every checkout of the repository.
+  async worktrees(dir: string): Promise<WorktreeList> {
+    try {
+      return parseWorktrees((await this.run(dir, ["worktree", "list", "--porcelain"])).toString("utf8"))
+    } catch {
+      return { main: null, linked: [] } // not a repo, or git too old
     }
   }
 

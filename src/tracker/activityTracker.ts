@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import * as nodeFs from "fs"
 import * as nodePath from "path"
 import { ActivitySession } from "../shared/types"
 import { SESSION_EXPIRY_MS, getIdleThresholdMs } from "../shared/config"
@@ -12,8 +13,10 @@ import { Git } from "./gitBaseline"
 import { lineNotes } from "./lineNotes"
 import { AgentSpan, ENGAGE_GRACE_MS, changedLines } from "./agentSpan"
 import {
-  EXCLUDED_LANGUAGE_IDS, WorktreeInfo, isExcludedPath, isGitOpSignal, isGitPath, isUnder, languageForFile, normalizePath, worktreeInfo,
+  EXCLUDED_LANGUAGE_IDS, WorktreeInfo, isExcludedPath, isGitOpSignal, isGitPath, isUnder, isWorktreeListSignal, languageForFile,
+  normalizePath, registerWorktree, worktreeInfo,
 } from "./pathRules"
+import { WindowClaims, claimKey, ownsWatched, sharedToday } from "./windowClaims"
 
 // Language for a document open in an editor, or undefined if it should not be
 // counted. The FileSystemWatcher path applies these same exclusions before
@@ -42,6 +45,7 @@ const PROGRAMMATIC_SCROLL_MS = 500     // a scroll this soon after an editor swi
 const EXTERNAL_MAX_FILE_BYTES = 5 * 1024 * 1024
 const CATCH_UP_MAX = 20_000
 const CAPTURE_PRUNE_MS = 30 * 86_400_000 // other workspaces' captures
+const DISCOVERY_DEBOUNCE_MS = 2_000    // `git worktree add` writes several files under .git/worktrees/<name>
 
 function uuidSimple(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -93,6 +97,12 @@ export class ActivityTracker {
   private recoveryPrepared: Day | null = null
   private ledgerMetadataSaved = ""
   private checkedWorktrees = new Set<string>()
+  // Linked worktrees outside the workspace (`git worktree list`): watched like
+  // workspace files, credited to the main checkout — see discoverWorktrees.
+  private siblings = new Map<string, { root: string; watcher: vscode.Disposable }>() // normalised root →
+  private discovery: Promise<void> = Promise.resolve()
+  private discoveryTimer: ReturnType<typeof setTimeout> | null = null
+  private claims: WindowClaims | null = null // which window counts a shared worktree — see windowClaims.ts
   private inflight = new Map<string, Promise<void>>() // one measure() per file at a time
   private gitInstance: Git | null = null
 
@@ -117,9 +127,12 @@ export class ActivityTracker {
     // Before any priming or measuring: a restored morning photo must win over
     // the current content an open document would prime with.
     this.restoreLedger()
+    this.initClaims()
     // The morning store answers first sightings; its catch-up measures what
     // changed while VS Code was closed. Started before priming: priming asks it.
     this.beginDay(new Date(), true)
+    // Catch-up waits for it (see beginDay), so restored worktree paths map.
+    this.discovery = this.discoverWorktrees()
 
     this.subscriptions.push(
       vscode.workspace.onDidChangeTextDocument(e => this.onTextChange(e)),
@@ -177,6 +190,10 @@ export class ActivityTracker {
     for (const timer of this.measureTimers.values()) clearTimeout(timer)
     this.measureTimers.clear()
     this.seenAt.clear()
+    if (this.discoveryTimer !== null) clearTimeout(this.discoveryTimer)
+    this.discoveryTimer = null
+    for (const s of this.siblings.values()) s.watcher.dispose()
+    this.publishClaim(true)
     this.persistLedger()
     this.endSession()
     for (const d of this.subscriptions) d.dispose()
@@ -223,6 +240,7 @@ export class ActivityTracker {
     for (const folder of e.removed) {
       this.folderProjects.delete(folder.uri.toString())
     }
+    this.scheduleDiscovery()
     // Update primary project if the active editor's project is no longer valid
     const activeEditor = vscode.window.activeTextEditor
     if (activeEditor) {
@@ -307,9 +325,11 @@ export class ActivityTracker {
       this.prepareRecovery(capture, await capture.done)
       if (this.stopped) return
     }
-    // Outside every capture folder the store can only say "unknown": prime at once.
+    // Outside every capture folder and watched worktree the store can only say
+    // "unknown": prime at once.
     const inCapture = !!capture && this.dayRoots.some(r => isUnder(path, r))
-    let morning = this.ledger.has(path) || !inCapture ? undefined : await this.morningFor(path)
+    const inStore = inCapture || (!!capture && !!this.siblingOf(path))
+    let morning = this.ledger.has(path) || !inStore ? undefined : await this.morningFor(path)
     // A tab restored at start-up opens while the capture is still hashing; its
     // file, if dirty, is pending and answers "unknown". Priming it now would
     // make its closed-period edit the baseline, so ask again once the capture
@@ -628,6 +648,7 @@ export class ActivityTracker {
     if (uri.scheme !== "file") return
     if (isGitPath(uri.path)) {
       if (isGitOpSignal(uri.path)) this.lastGitOpTime = Date.now()
+      if (isWorktreeListSignal(uri.path)) this.scheduleDiscovery()
       return
     }
     if (isExcludedPath(uri.fsPath)) return
@@ -702,7 +723,9 @@ export class ActivityTracker {
     // `git worktree add` itself is not authorship.
     const seed = isCreate && wt ? await this.readHashes(wt.mainPath) : undefined
     const recovering = this.recoveryPending.has(normalizePath(path))
-    const suppress = recovering || (fromDisk && await this.isNonAuthored(path, hashes, wt))
+    // Another window counts this worktree: absorb, so this ledger stays current
+    // and nothing is credited twice if that window closes.
+    const suppress = recovering || this.deferred(path) || (fromDisk && await this.isNonAuthored(path, hashes, wt))
 
     if (this.stopped) return // stop() ran while this measure was reading
     this.checkDay()
@@ -729,7 +752,7 @@ export class ActivityTracker {
     // content already measured as typing changes nothing; a first sighting
     // counts only if its morning content is known and differs (or it is a
     // create) — with morning unknown an edit and a touch look the same.
-    if (fromDisk && !suppress && !catchUp && this.resolveProjectForUri(uri) === this.currentProjectId) {
+    if (fromDisk && !suppress && !catchUp && this.projectFor(uri) === this.currentProjectId) {
       const lines = prev ? changedLines(prev, hashes) : delta ? delta.added + delta.deleted : 0
       if (lines > 0) this.span.edit(language, lines, editAt)
     }
@@ -755,6 +778,115 @@ export class ActivityTracker {
       if (theirs && theirs.length === hashes.length && theirs.every((x, i) => x === hashes[i])) return true
     }
     return false
+  }
+
+  // A worktree file belongs to the project of its main-checkout file: a sibling
+  // checkout is outside every workspace folder.
+  private projectFor(uri: vscode.Uri): string {
+    const wt = worktreeInfo(uri.fsPath)
+    return this.resolveProjectForUri(wt ? vscode.Uri.file(wt.mainPath) : uri)
+  }
+
+  // ── Linked worktrees outside the workspace ────────────────────────────────
+  // An agent working in `../repo-feature` (a `git worktree add` sibling) edits
+  // files no workspace watcher sees, and its work reaches the main checkout
+  // only through a pull or merge, which is suppressed. So every linked
+  // worktree of the workspace's repositories is watched, its files credited
+  // under the main-checkout path (as `.worktrees/<name>` always was), and its
+  // first sightings compared against its own baseline through the morning
+  // store. Re-run when `.git/worktrees/<name>` appears or goes.
+
+  private scheduleDiscovery(): void {
+    if (this.stopped) return
+    if (this.discoveryTimer !== null) clearTimeout(this.discoveryTimer)
+    this.discoveryTimer = setTimeout(() => {
+      this.discoveryTimer = null
+      this.discovery = this.discovery.then(() => this.discoverWorktrees())
+    }, DISCOVERY_DEBOUNCE_MS)
+  }
+
+  private async discoverWorktrees(): Promise<void> {
+    const folders = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === "file").map(f => f.uri.fsPath)
+    const same = (a: string, b: string) => normalizePath(a) === normalizePath(b)
+    const found = new Map<string, string>() // normalised root → fsPath
+    for (const folder of folders) {
+      const list = await this.gitClient().worktrees(folder).catch(() => null)
+      if (this.stopped) return
+      const mainRaw = list?.main
+      if (!list || !mainRaw) continue
+      // The workspace folder's own spelling when it is the main checkout, so
+      // worktree rows land on the same rows as edits made there.
+      const main = folders.find(f => same(f, mainRaw)) ?? vscode.Uri.file(mainRaw).fsPath
+      for (const p of list.linked) {
+        const root = vscode.Uri.file(p).fsPath
+        // Inside the workspace it is already watched (and the two layouts map it).
+        if (folders.some(f => same(f, root) || isUnder(root, f) || isUnder(f, root))) continue
+        if (!nodeFs.existsSync(root)) continue // prunable: deleted without `git worktree remove`
+        registerWorktree(root, main)
+        found.set(normalizePath(root), root)
+      }
+    }
+    if (this.stopped) return
+    for (const [key, s] of this.siblings) {
+      if (found.has(key)) continue
+      s.watcher.dispose()
+      this.siblings.delete(key)
+    }
+    for (const [key, root] of found) {
+      if (this.siblings.has(key)) continue
+      this.siblings.set(key, { root, watcher: this.watch(root) })
+      if (this.day) this.addSiblingFolder(this.day, root)
+    }
+    this.publishClaim()
+  }
+
+  private watch(root: string): vscode.Disposable {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "**/*"))
+    const subs = [
+      watcher,
+      watcher.onDidCreate(uri => this.onWatcherEvent(uri, true)),
+      watcher.onDidChange(uri => this.onWatcherEvent(uri, false)),
+      watcher.onDidDelete(uri => this.onWatcherEvent(uri, false)),
+    ]
+    return { dispose: () => subs.forEach(d => d.dispose()) }
+  }
+
+  // A linked worktree has no day-start capture: its first sightings resolve
+  // through its own B (its uncommitted work at midnight counts today, as in
+  // accepted limit 2).
+  private addSiblingFolder(day: Day, root: string): void {
+    day.store.addFolder(root)
+    day.store.folderReady(root, "git")
+  }
+
+  private siblingOf(path: string): string | undefined {
+    const key = normalizePath(path)
+    for (const [root, s] of this.siblings) if (key.startsWith(root + "/")) return s.root
+    return undefined
+  }
+
+  private initClaims(): void {
+    const dir = this.context.globalStorageUri?.fsPath
+    const folders = vscode.workspace.workspaceFolders ?? []
+    if (!dir || folders.length === 0) return
+    this.claims = new WindowClaims(nodePath.join(dir, "windows"), claimKey(folders.map(f => f.uri.toString())))
+    this.claims.prune(dateKey(new Date()))
+  }
+
+  private publishClaim(closed = false): void {
+    const folders = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === "file").map(f => f.uri.fsPath)
+    this.claims?.publish(this.dayKey, folders, [...this.siblings.values()].map(s => s.root), closed)
+  }
+
+  private deferred(path: string): boolean {
+    const root = this.siblingOf(path)
+    if (!root || !this.claims) return false
+    return !ownsWatched(root, this.claims, this.claims.others(this.dayKey))
+  }
+
+  // Another window counted something under this path today (see windowClaims.ts).
+  private sharedToday(path: string): boolean {
+    return !!this.claims && sharedToday(path, this.dayKey, this.claims.others(this.dayKey))
   }
 
   private rememberWorktreeCopy(mainPath: string, worktreePath: string): void {
@@ -815,6 +947,7 @@ export class ActivityTracker {
     const yFile = this.ledgerPath ? yesterdayFile(this.ledgerPath) : null
     pruneCaptures(nodePath.join(dir, "ledger"), Date.now() - CAPTURE_PRUNE_MS)
     this.dayRoots = folders.map(f => f.uri.fsPath)
+    if (!startUp) this.publishClaim()
     const day = startDay(this.dayRoots, this.dayKey, midnight.getTime(), {
       git: this.gitClient(),
       jsonPath: captureFile(dir, keys),
@@ -822,10 +955,13 @@ export class ActivityTracker {
       note: text => lineNotes.add(this.dayKey, text),
     })
     this.day = day
+    for (const s of this.siblings.values()) this.addSiblingFolder(day, s.root)
     this.dayDone = day.done.then(async outcome => {
       this.prepareRecovery(day, outcome)
       if (outcome.saved && yFile) dropYesterday(yFile)
-      if (startUp && this.day === day && !this.stopped) await this.catchUp(outcome.changed, day)
+      if (!startUp) return
+      await this.discovery // restored worktree paths must map before they are measured
+      if (this.day === day && !this.stopped) await this.catchUp(outcome.changed, day)
     }).catch(() => {})
   }
 
@@ -874,6 +1010,7 @@ export class ActivityTracker {
   }
 
   private async morningFor(fsPath: string): Promise<LineHashes | undefined> {
+    if (this.sharedToday(fsPath)) return undefined // what the other window saw, it credited
     try {
       const m = await this.day?.store.lookup(fsPath)
       return m && m !== "unknown" ? m : undefined
@@ -892,7 +1029,7 @@ export class ActivityTracker {
         linesDeleted: delta.deleted,
         lastModified: Date.now(),
       },
-      this.resolveProjectForUri(uri)
+      this.projectFor(uri)
     )
   }
 
@@ -904,7 +1041,7 @@ export class ActivityTracker {
     let n = 0
     for (const p of paths) {
       if (this.stopped || this.day !== day) return // stopped, or a new day began
-      if (isExcludedPath(p)) continue
+      if (isExcludedPath(p) || this.sharedToday(p)) continue
       const language = languageForFile(nodePath.basename(p))
       if (!language) continue
       if (n++ >= CATCH_UP_MAX) {

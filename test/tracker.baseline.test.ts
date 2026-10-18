@@ -1,7 +1,21 @@
 import { describe, it } from "node:test"
 import * as assert from "node:assert"
 // @ts-ignore — esbuild alias to src/tracker/gitBaseline.ts
-import { chooseBaseline, isAuthorship, isLfsPointer, parseBatch, parseReflog, parseStatus } from "gitBaseline"
+import { chooseBaseline, isAuthorship, isLfsPointer, parseBatch, parseReflog, parseStatus, parseWorktrees } from "gitBaseline"
+
+describe("parseWorktrees", () => {
+  it("the main checkout first, then every linked one", () =>
+    assert.deepStrictEqual(parseWorktrees(
+      "worktree C:/r/main\nHEAD abc\nbranch refs/heads/main\n\n" +
+      "worktree C:/r/feat\nHEAD def\nbranch refs/heads/feat\n\n" +
+      "worktree C:/r/old\nHEAD 123\ndetached\nprunable gitdir file points to non-existent location\n\n"),
+      { main: "C:/r/main", linked: ["C:/r/feat", "C:/r/old"] }))
+  it("CRLF output", () =>
+    assert.deepStrictEqual(parseWorktrees("worktree /m\r\nHEAD a\r\n\r\nworktree /f\r\nHEAD b\r\n"), { main: "/m", linked: ["/f"] }))
+  it("a bare main repository has no checkout to credit", () =>
+    assert.deepStrictEqual(parseWorktrees("worktree /r.git\nbare\n\nworktree /f\nHEAD b\n"), { main: null, linked: ["/f"] }))
+  it("no output", () => assert.deepStrictEqual(parseWorktrees(""), { main: null, linked: [] }))
+})
 
 const MID = Date.UTC(2026, 9, 6) // any fixed instant stands in for local midnight
 const H = 3_600_000

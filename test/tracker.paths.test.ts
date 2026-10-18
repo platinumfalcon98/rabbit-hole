@@ -1,7 +1,43 @@
 import { describe, it } from "node:test"
 import * as assert from "node:assert"
 // @ts-ignore — esbuild alias to src/tracker/pathRules.ts
-import { isExcludedPath, isGitOpSignal, isGitPath, languageForFile, worktreeInfo, normalizePath, isUnder } from "paths"
+import { isExcludedPath, isGitOpSignal, isGitPath, languageForFile, worktreeInfo, normalizePath, isUnder, registerWorktree, clearRegisteredWorktrees, isWorktreeListSignal } from "paths"
+
+describe("registered (sibling) worktrees", () => {
+  it("maps a sibling checkout file to the main checkout path, whatever its casing", () => {
+    clearRegisteredWorktrees()
+    registerWorktree("C:/Users/me/repo-feature", "c:\\Users\\me\\repo")
+    assert.deepStrictEqual(worktreeInfo("c:\\Users\\me\\repo-feature\\src\\a.ts"), {
+      root: "c:\\Users\\me\\repo-feature",
+      gitFile: "c:\\Users\\me\\repo-feature\\.git",
+      mainPath: "c:\\Users\\me\\repo\\src\\a.ts",
+    })
+  })
+  it("a path sharing only a prefix is not inside it", () =>
+    assert.strictEqual(worktreeInfo("c:\\Users\\me\\repo-feature-2\\a.ts"), null))
+  it("the main checkout itself is not a worktree", () =>
+    assert.strictEqual(worktreeInfo("c:\\Users\\me\\repo\\src\\a.ts"), null))
+  it("exclusions are judged on the main-checkout path", () =>
+    assert.strictEqual(isExcludedPath("c:\\Users\\me\\repo-feature\\node_modules\\x\\i.js"), true))
+  it("the nearest registered root wins", () => {
+    registerWorktree("/w/a", "/main")
+    registerWorktree("/w/a/b", "/main2")
+    assert.strictEqual(worktreeInfo("/w/a/b/f.ts")?.mainPath, "/main2/f.ts")
+    clearRegisteredWorktrees()
+  })
+})
+
+describe("isWorktreeListSignal", () => {
+  it("a worktree's admin directory or gitdir file", () => {
+    assert.strictEqual(isWorktreeListSignal("/repo/.git/worktrees/feat"), true)
+    assert.strictEqual(isWorktreeListSignal("/repo/.git/worktrees/feat/gitdir"), true)
+  })
+  it("not its HEAD, index or logs (every commit touches those)", () => {
+    assert.strictEqual(isWorktreeListSignal("/repo/.git/worktrees/feat/HEAD"), false)
+    assert.strictEqual(isWorktreeListSignal("/repo/.git/worktrees/feat/logs/HEAD"), false)
+    assert.strictEqual(isWorktreeListSignal("/repo/.git/HEAD"), false)
+  })
+})
 
 describe("worktreeInfo", () => {
   it("maps a Claude Code worktree file to the main checkout path (posix)", () =>

@@ -257,6 +257,9 @@ const SUITES = [
   },
   { name: "firstsight", entry: "test/tracker.firstsight.test.ts", alias: { vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts", lineNotes: "src/tracker/lineNotes.ts" } },
   { name: "verifytool", entry: "test/tools.verify.test.ts", alias: { verifyCore: "scripts/verify-lines/core.ts" } },
+  { name: "claims", entry: "test/tracker.claims.test.ts", alias: { claims: "src/tracker/windowClaims.ts" } },
+  { name: "siblings", entry: "test/tracker.siblings.test.ts", alias: { vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts", claims: "src/tracker/windowClaims.ts" } },
+  { name: "mirrorwrite", entry: "test/mirror.write.test.ts", alias: { vscode: "test/stubs/vscode.ts", mirror: "src/tracker/mirrorService.ts" } },
   { name: "restart", entry: "test/tracker.restart.test.ts", alias: { vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts", dayCapture: "src/tracker/dayCapture.ts" } },
   { name: "morningreview", entry: "test/tracker.morningreview.test.ts", alias: {
     vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts",

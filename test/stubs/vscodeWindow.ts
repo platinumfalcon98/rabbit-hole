@@ -71,6 +71,10 @@ const config: Record<string, unknown> = {
 
 export const Uri = { file: makeUri }
 
+export class RelativePattern {
+  constructor(public base: unknown, public pattern: string) {}
+}
+
 // Same values as VS Code's enum.
 export const TextEditorSelectionChangeKind = { Keyboard: 1, Mouse: 2, Command: 3 }
 
