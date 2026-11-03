@@ -55,6 +55,12 @@ function uuidSimple(): string {
   })
 }
 
+// The day `t` fell on when it is not the day of `now`, else undefined (today).
+function pastDay(t: number, now: number): string | undefined {
+  const d = dateKey(new Date(t))
+  return d !== dateKey(new Date(now)) ? d : undefined
+}
+
 export class ActivityTracker {
   private currentSession: ActivitySession | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
@@ -66,6 +72,12 @@ export class ActivityTracker {
   private activeIntervalStart = 0    // start of current active interval
   private isPaused = false           // true when idle/blur has paused the session
   private isWindowFocused = false    // blur pauses once; without this, later background events would resume
+  // When the idle timer is due, and when the session paused. Timers don't run
+  // while the machine sleeps, so after a wake the first event sees Date.now()
+  // hours past the deadline; these let it end the work where it really ended
+  // instead of crediting the whole sleep (2026-11-03: 18 h recorded overnight).
+  private idleDeadline: number | null = null
+  private pausedAt: number | null = null
 
   // Language time tracking
   private languageCurrent = ""
@@ -168,6 +180,7 @@ export class ActivityTracker {
     // The snapshot save sits outside saveCheckpoint, which skips paused
     // sessions — exactly when a background agent is editing files.
     this.checkpointInterval = setInterval(() => {
+      this.pauseIfIdlePast()
       this.checkDay()
       this.persistLedger()
       this.saveCheckpoint()
@@ -260,7 +273,15 @@ export class ActivityTracker {
     // activity events while the window is blurred; counting them would accrue
     // active time for a minimised editor. File/line stats are recorded separately.
     if (!this.isWindowFocused) return
+    this.pauseIfIdlePast()
     this.clearIdleTimer()
+    // Paused for longer than the expiry (the machine slept, so the expiry timer
+    // never ran): that session is over; this activity opens a new one.
+    if (this.currentSession && this.isPaused && this.pausedAt !== null &&
+        Date.now() >= this.pausedAt + SESSION_EXPIRY_MS) {
+      this.clearExpiryTimer()
+      this.expireSession()
+    }
     if (!this.currentSession) {
       this.startSession(byAgent)
       return
@@ -282,6 +303,7 @@ export class ActivityTracker {
   // start a new grace. Cheap per keystroke: nothing is flushed unless a span is
   // actually holding. Not activity: callers that are activity call onActivity.
   private onEngagement(): void {
+    this.pauseIfIdlePast()
     if (!this.currentSession || this.isPaused || !this.isWindowFocused) return
     const now = Date.now()
     if (this.span.holding(now)) {
@@ -362,6 +384,7 @@ export class ActivityTracker {
   }
 
   private onEditorChange(editor: vscode.TextEditor | undefined): void {
+    this.pauseIfIdlePast()
     this.lastProgrammatic = Date.now()
     if (editor) {
       // Empty when the document is excluded — flushLanguageTime credits nothing
@@ -375,9 +398,13 @@ export class ActivityTracker {
         this.endSession()
         this.currentProjectId = newProjectId
         this.storage.setCurrentProject(newProjectId)
-      } else if (newLanguage !== this.languageCurrent && this.currentSession && !this.isPaused) {
-        this.splitAtMidnight() // pre-midnight time to yesterday, before the flush
-        this.flushLanguageTime(Date.now())
+      } else if (newLanguage !== this.languageCurrent && this.currentSession) {
+        // Paused: nothing to flush, but the resume below must credit the new
+        // editor, not the one in front when the session paused.
+        if (!this.isPaused) {
+          this.splitAtMidnight() // pre-midnight time to yesterday, before the flush
+          this.flushLanguageTime(Date.now())
+        }
         this.languageCurrent = newLanguage
       }
 
@@ -393,6 +420,7 @@ export class ActivityTracker {
     this.activeIntervalStart = now
     this.activeTimeAccumulated = 0
     this.isPaused = false
+    this.pausedAt = null
     const activeDoc = vscode.window.activeTextEditor?.document
     const activeLang = activeDoc ? (trackableLanguage(activeDoc) ?? "") : this.lastLanguage
     this.languageCurrent = activeLang
@@ -414,46 +442,78 @@ export class ActivityTracker {
   private pauseSession(): void {
     this.clearIdleTimer()
     if (!this.currentSession || this.isPaused) return
-    this.splitAtMidnight()
     const now = Date.now()
-    this.flushLanguageTime(now)
-    this.span.close(now)
-    this.settleSpan()
-    this.activeTimeAccumulated += now - this.activeIntervalStart
-    this.closeInterval(now)
+    // Normally now. After a sleep, the idle deadline that passed while asleep:
+    // the work stopped there, and the day it fell on gets it.
+    const end = this.idleDeadline !== null && this.idleDeadline < now
+      ? Math.max(this.idleDeadline, this.activeIntervalStart)
+      : now
+    this.splitAtMidnight(end)
+    const date = pastDay(end, now)
+    this.flushLanguageTime(end, date)
+    this.span.close(end)
+    // Asleep across midnight: no measures are pending from the old day to wait for.
+    if (date) this.creditSpan(this.span.resolve(), date)
+    else this.settleSpan()
+    this.activeTimeAccumulated += end - this.activeIntervalStart
+    this.closeInterval(end)
     this.isPaused = true
+    this.pausedAt = end
     this.currentSession!.activeTime = this.activeTimeAccumulated
-    this.storage.appendSession(this.currentSession!)
+    this.writeSession(this.currentSession!, date)
     // After the full expiry period, close the session entirely
-    this.expiryTimer = setTimeout(() => this.expireSession(), SESSION_EXPIRY_MS)
+    this.expiryTimer = setTimeout(() => this.expireSession(), Math.max(0, end + SESSION_EXPIRY_MS - now))
+  }
+
+  // An active session whose idle deadline has passed without the idle timer
+  // running — the machine slept. Pause it at the deadline before anything else
+  // reads `now` as the end of the active interval.
+  private pauseIfIdlePast(): void {
+    if (this.currentSession && !this.isPaused && this.idleDeadline !== null && Date.now() > this.idleDeadline) {
+      this.pauseSession()
+    }
+  }
+
+  // When a paused session ends: now, or its expiry if that passed while asleep.
+  private sessionEnd(now: number): number {
+    return this.isPaused && this.pausedAt !== null ? Math.min(now, this.pausedAt + SESSION_EXPIRY_MS) : now
+  }
+
+  private writeSession(session: ActivitySession, date: string | undefined): void {
+    if (date) this.storage.appendSessionToDate(session, date)
+    else this.storage.appendSession(session)
   }
 
   // Expiry: session stayed idle for the full expiry duration — close it.
   // Next activity will open a fresh session.
   private expireSession(): void {
     if (!this.currentSession) return
-    this.splitAtMidnight()
     const now = Date.now()
+    const end = this.sessionEnd(now)
+    this.splitAtMidnight(end)
     const session = this.currentSession!
-    session.endTime = now
-    session.duration = now - session.startTime
+    session.endTime = end
+    session.duration = end - session.startTime
     // activeTime already set: either flushed by pauseSession, or set by splitAtMidnight
-    this.storage.appendSession(session)
+    this.writeSession(session, pastDay(end, now))
     this.currentSession = null
     this.isPaused = false
+    this.pausedAt = null
     this.activeTimeAccumulated = 0
   }
 
   // End: explicitly close an active or paused session (extension deactivate or project switch).
   private endSession(): void {
+    this.pauseIfIdlePast()
     this.clearIdleTimer()
     this.clearExpiryTimer()
     if (!this.currentSession) return
-    this.splitAtMidnight()
     const now = Date.now()
+    const end = this.sessionEnd(now)
+    this.splitAtMidnight(end)
     const session = this.currentSession!
-    session.endTime = now
-    session.duration = now - session.startTime
+    session.endTime = end
+    session.duration = end - session.startTime
     if (!this.isPaused) {
       this.flushLanguageTime(now)
       this.resolveSpan()
@@ -461,9 +521,10 @@ export class ActivityTracker {
       this.closeInterval(now)
     }
     session.activeTime = this.activeTimeAccumulated
-    this.storage.appendSession(session)
+    this.writeSession(session, pastDay(end, now))
     this.currentSession = null
     this.isPaused = false
+    this.pausedAt = null
     this.activeTimeAccumulated = 0
   }
 
@@ -478,6 +539,8 @@ export class ActivityTracker {
     this.clearExpiryTimer()
     this.currentSession = null
     this.isPaused = false
+    this.pausedAt = null
+    this.idleDeadline = null
     this.activeTimeAccumulated = 0
     this.activeIntervalStart = 0
     this.languageCurrent = ""
@@ -487,6 +550,7 @@ export class ActivityTracker {
 
   // Write live activeTime + language time to storage so status bar / dashboard stays fresh.
   private saveCheckpoint(): void {
+    this.pauseIfIdlePast()
     if (!this.currentSession || this.isPaused) return
     this.splitAtMidnight()
     const now = Date.now()
@@ -515,11 +579,11 @@ export class ActivityTracker {
   }
 
   // If the current session started on a previous calendar day, close it at midnight
-  // and open a fresh session for today.
-  private splitAtMidnight(): void {
+  // and open a fresh session for today. `now` is earlier than the clock when a
+  // pause is dated back to an idle deadline that passed while the machine slept.
+  private splitAtMidnight(now = Date.now()): void {
     if (!this.currentSession) return
 
-    const now = Date.now()
     const todayStart = new Date(now)
     todayStart.setHours(0, 0, 0, 0)
     const midnight = todayStart.getTime()
@@ -583,11 +647,12 @@ export class ActivityTracker {
   // day's language totals. With no usable editor the language is "": nothing
   // is credited live, but time past the grace is still held, so an agent's
   // edits can claim it (creditSpan never writes "").
-  private flushLanguageTime(now: number): void {
+  private flushLanguageTime(now: number, date?: string): void {
     if (this.languageIntervalStart === 0) return
     const live = this.span.take(this.languageCurrent, this.languageIntervalStart, now)
     if (live > 0 && this.languageCurrent) {
-      this.storage.updateLanguageTime(this.languageCurrent, live)
+      if (date) this.storage.updateLanguageTimeForDate(this.languageCurrent, live, date)
+      else this.storage.updateLanguageTime(this.languageCurrent, live)
       this.creditSessionLanguage(this.languageCurrent, live)
     }
     this.languageIntervalStart = now
@@ -1110,7 +1175,9 @@ export class ActivityTracker {
 
   private resetIdleTimer(): void {
     this.clearIdleTimer()
-    this.idleTimer = setTimeout(() => this.pauseSession(), getIdleThresholdMs())
+    const ms = getIdleThresholdMs()
+    this.idleDeadline = Date.now() + ms
+    this.idleTimer = setTimeout(() => this.pauseSession(), ms)
   }
 
   private clearIdleTimer(): void {

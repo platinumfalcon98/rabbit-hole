@@ -140,6 +140,11 @@ const SUITES = [
     entry: "test/tracker.languages.test.ts",
     alias: { vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts" },
   },
+  {
+    name: "sleep",
+    entry: "test/tracker.sleep.test.ts",
+    alias: { vscode: "test/stubs/vscodeWindow.ts", tracker: "src/tracker/activityTracker.ts" },
+  },
   { name: "agentspan", entry: "test/tracker.agentspan.test.ts", alias: { agentSpan: "src/tracker/agentSpan.ts" } },
   {
     name: "agenttime",
