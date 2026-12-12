@@ -1,8 +1,9 @@
 // View state and the message cache for the dashboard. No DOM: the webview's
 // postMessage is injected, so the request rules are tested in node.
-import type { CrtSettings, DailyLog, ExtensionMessage, RangePayload, WebviewMessage, YearPayload } from "../shared/types"
+import type { ClockFormat, CrtSettings, DailyLog, ExtensionMessage, RangePayload, WebviewMessage, YearPayload } from "../shared/types"
 import { RangeId, presetRange } from "./calendar"
-import { addDaysKey } from "./format"
+import { resolveH12 } from "../shared/clockFormat"
+import { addDaysKey, setClock12 } from "./format"
 import { Focus, Selection, mergeLive } from "./model"
 
 export type Tab = "overview" | "activity" | "projects" | "settings"
@@ -12,6 +13,8 @@ export interface Settings {
   idleThresholdMinutes: number
   storagePath: string
   crt: CrtSettings
+  clockFormat: ClockFormat
+  systemH12: boolean
   lineNotes?: string[]
 }
 export interface Back { from: string; to: string; preset: RangeId | null }
@@ -140,6 +143,9 @@ export class Store {
       case "settings": {
         const { type: _type, ...settings } = msg
         this.settings = settings
+        // before emitting: every listener (the export preview registers before
+        // main.ts) must draw times in the new format
+        setClock12(resolveH12(settings.clockFormat, settings.systemH12))
         for (const n of settings.lineNotes ?? []) {
           if (this.notesShown.has(n)) continue
           this.notesShown.add(n)

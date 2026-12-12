@@ -7,7 +7,7 @@ import { CARROT_W, carrotPixels } from "./carrot"
 import { CARD, ExportData, OTHER_COLOR, SHADE, generatedText, mix, rangeText } from "./exportModel"
 import type { Texture } from "./colors"
 import { CARD_H, CARD_SCALE, CARD_W, CARD_X, CardBlock, cardLayout, texturePolys } from "./exportLayout"
-import { clock, dstr, fmt, hhmm, hours, pct, shortDate } from "./format"
+import { clockSpan, dstr, fmt, hhmmSpan, hours, pct, shortDate } from "./format"
 import { tapeTicks } from "./layout"
 import { ellipsize } from "./textFit"
 
@@ -133,7 +133,7 @@ function tiles(ctx: Ctx, d: ExportData, b: CardBlock): void {
   const list: [string, string, string, string, string?][] = d.single
     ? [
       ["active", fmt(d.totalMs), CARD.ink, `of ${fmt(d.targetMs)} target`],
-      ["sessions", String(d.sessions.length), CARD.ink, d.firstStart !== null && d.lastEnd !== null ? `${clock(d.firstStart)} – ${clock(d.lastEnd)}` : "none yet"],
+      ["sessions", String(d.sessions.length), CARD.ink, d.firstStart !== null && d.lastEnd !== null ? clockSpan(d.firstStart, d.lastEnd).replace("–", " – ") : "none yet"],
     ]
     : [
       ["per active day", fmt(d.perActiveMs), CARD.ink, `${d.activeDays} active days`],
@@ -159,7 +159,7 @@ function tiles(ctx: Ctx, d: ExportData, b: CardBlock): void {
 
 function tape(ctx: Ctx, d: ExportData, b: CardBlock): void {
   const t = d.tapes!.card
-  panel(ctx, CARD_X, b.y, INNER, b.h, "day", `${hhmm(t.win.startMin)}–${hhmm(t.win.endMin)}`)
+  panel(ctx, CARD_X, b.y, INNER, b.h, "day", hhmmSpan(t.win.startMin, t.win.endMin))
   const x0 = CARD_X + 12
   const w = INNER - 24
   const cw = w / t.cells.length

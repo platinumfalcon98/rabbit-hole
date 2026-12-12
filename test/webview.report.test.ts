@@ -52,3 +52,36 @@ describe("the report", () => {
     }
   })
 })
+
+// @ts-ignore — esbuild alias to src/webview/reportPdf.ts
+import { sessionTimeWidth } from "report"
+import { jsPDF } from "jspdf"
+// @ts-ignore — bundled as base64 by the test runner's .ttf loader
+import MM_REGULAR from "../src/webview/fonts/MartianMono-NrRg.ttf"
+import { setClock12 } from "../src/webview/format"
+
+describe("the report's session times", () => {
+  // the table ellipsizes a cell wider than its column, which would cut "10:20 am" to "10:20…"
+  it("fit their columns at the table's 9 pt, in either clock format", () => {
+    const doc = new jsPDF({ unit: "pt", format: "a4" })
+    doc.addFileToVFS("MartianMono-NrRg.ttf", MM_REGULAR)
+    doc.addFont("MartianMono-NrRg.ttf", "MM", "normal")
+    doc.setFont("MM", "normal")
+    doc.setFontSize(9)
+    for (const t of ["12:59 pm", "10:20 am", "11:11 pm"]) assert.ok(doc.getTextWidth(t) <= sessionTimeWidth(true), `${t}: ${doc.getTextWidth(t)} > ${sessionTimeWidth(true)}`)
+    for (const t of ["23:59", "00:00"]) assert.ok(doc.getTextWidth(t) <= sessionTimeWidth(false), t)
+    assert.strictEqual(sessionTimeWidth(false), 40)   // 24-hour keeps its old layout
+  })
+
+  it("leave the 12-hour report at two pages, crowded or not", () => {
+    setClock12(true)
+    try {
+      for (const span of ["today", "90d"]) {
+        assert.strictEqual(pages(pdf(sampleWorld(), "all", span)), 2)
+        assert.strictEqual(pages(pdf(crowded(), "all", span)), 2)
+      }
+    } finally {
+      setClock12(false)
+    }
+  })
+})

@@ -2,8 +2,8 @@
 // by the cell's main language. For a range it is the average active day.
 import type { ActivitySession } from "../shared/types"
 import { $, el, onWidth } from "./dom"
-import { fmt, hhmm } from "./format"
-import { TAPE_GLYPHS, tapeCellCount, tapeKey, tapeMaxCells, tapeTicks } from "./layout"
+import { clock12, fmt, hhmm, hhmmSpan } from "./format"
+import { TAPE_GLYPHS, tapeCellCount, tapeKey, tapeMaxCells, tapeTicks, tickStep } from "./layout"
 import { TapeCell, tapeCells, tapeWindow } from "./model"
 import { bindTip, tipLine, tipSub } from "./tooltip"
 
@@ -17,30 +17,43 @@ export interface TapeSource {
 }
 
 let src: TapeSource | null = null
-let drawnFor = -1
+let drawnFor = ""
 
 export function setTape(next: TapeSource): void {
   src = next
-  drawnFor = -1
+  drawnFor = ""
   drawTape()
 }
 
-// Redraws only when the cell budget changes; between breakpoints the glyphs
-// scale with the container (style.css).
+// The width of one character in the tick row's font (monospace).
+function charPx(row: HTMLElement): number {
+  const probe = el("span", null, "0".repeat(10))
+  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre"
+  row.append(probe)
+  const w = probe.getBoundingClientRect().width / 10
+  probe.remove()
+  return w || 6.5
+}
+
+// Redraws only when the cell budget or the tick spacing changes; between those
+// the glyphs scale with the container (style.css).
 function drawTape(): void {
   const width = $("tape-wrap").clientWidth
   if (!src || !width) return
   const maxCells = tapeMaxCells(width)
-  if (maxCells === drawnFor) return
-  drawnFor = maxCells
   const s = src
   const first = tapeWindow(s.base, 1, s.now)
+  const row = $("ticks")
+  const step = tickStep(Math.round((first.endMin - first.startMin) / 60), row.clientWidth || width, charPx(row), clock12())
+  const drawKey = `${maxCells}:${step}`
+  if (drawKey === drawnFor) return
+  drawnFor = drawKey
   const win = tapeWindow(s.base, tapeCellCount(first.endMin - first.startMin, maxCells), s.now)
   const average = s.perDays > 1
   const cells = tapeCells(s.sessions, win, s.now, { perDays: s.perDays, base: s.base })
   const tape = $("tape")
   tape.style.setProperty("--cells", String(win.cells))
-  tape.setAttribute("aria-label", `Active time across the day in ${win.cellMin}-minute blocks, ${hhmm(win.startMin)} to ${hhmm(win.endMin)}`)
+  tape.setAttribute("aria-label", `Active time across the day in ${win.cellMin}-minute blocks, ${hhmmSpan(win.startMin, win.endMin).replace("–", " to ")}`)
   tape.replaceChildren(...cells.map(c => {
     const span = el("span", c.level ? null : "off", TAPE_GLYPHS[c.level])
     const color = c.level ? s.color(c) : null
@@ -51,8 +64,7 @@ function drawTape(): void {
       : [tipSub(`${hhmm(c.startMin)} · idle`)]))
     return span
   }))
-  const ticks = tapeTicks(win, maxCells)
-  const row = $("ticks")
+  const ticks = tapeTicks(win, maxCells, clock12(), step)
   row.style.gridTemplateColumns = `repeat(${ticks.length}, minmax(0, 1fr))`
   row.replaceChildren(...ticks.map(t => el("span", null, t)))
   const key = document.getElementById("tape-key")
@@ -61,4 +73,6 @@ function drawTape(): void {
 
 export function initTape(): void {
   onWidth($("tape-wrap"), drawTape)
+  // tick spacing is measured in the font; a draw before Martian Mono loaded measured a fallback
+  void document.fonts?.ready.then(() => { drawnFor = ""; drawTape() })
 }

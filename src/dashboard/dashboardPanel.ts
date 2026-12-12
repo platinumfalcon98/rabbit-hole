@@ -264,8 +264,12 @@ export class DashboardPanel {
       </fieldset>
 
       <fieldset class="span-12">
-        <legend><b>display</b> crt</legend>
+        <legend><b>display</b> clock and crt</legend>
         <div class="osd" id="osd">
+          <span class="k">clock</span>
+          <div class="opts" role="group" aria-label="Clock format" data-key="clock">
+            <button data-v="auto">system<span id="clock-sys"></span></button><button data-v="12h">12-hour</button><button data-v="24h">24-hour</button>
+          </div>
           <span class="k">mask</span>
           <div class="opts" role="group" aria-label="Phosphor mask" data-key="mask">
             <button data-v="slot">slot mask</button><button data-v="grille">aperture grille</button><button data-v="shadow">shadow mask</button><button data-v="off">off</button>
@@ -282,7 +286,7 @@ export class DashboardPanel {
           <div class="opts" role="group" aria-label="Effects" data-key="effects">
             <button data-v="scanlines">scanlines</button><button data-v="bloom">bloom</button><button data-v="convergence">convergence</button><button data-v="roll">refresh roll</button><button data-v="flicker">flicker</button>
           </div>
-          <p class="why">Slot mask: staggered RGB slots, as on most consumer TVs and terminals. Aperture grille: unbroken vertical stripes (Trinitron). Shadow mask: round dot triads. Edges: how much the curved glass darkens the sides of the screen. Light themes get half the strength; high contrast turns the CRT off. Refresh roll and flicker stop when your system asks for reduced motion.</p>
+          <p class="why">Clock: system follows your operating system's 12- or 24-hour setting, and the dashboard, sidebar and exports all use it. Slot mask: staggered RGB slots, as on most consumer TVs and terminals. Aperture grille: unbroken vertical stripes (Trinitron). Shadow mask: round dot triads. Edges: how much the curved glass darkens the sides of the screen. Light themes get half the strength; high contrast turns the CRT off. Refresh roll and flicker stop when your system asks for reduced motion.</p>
         </div>
       </fieldset>
 

@@ -2,6 +2,19 @@
 
 All notable changes to Rabbit Hole. This project follows [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **12- or 24-hour clock.** Times in the dashboard, sidebar, share card and report follow
+  your operating system's clock setting by default, so a 12-hour Windows clock now shows
+  "2:30 pm" even with a 24-hour region. Choose 12-hour or 24-hour yourself in
+  Settings → display, or with `rabbithole.clockFormat`.
+
+### Fixed
+
+- In a narrow dashboard, a session row with a project name ran past the edge of its card.
+
 ## [0.6.1] — 2026-10-17
 
 ### Added

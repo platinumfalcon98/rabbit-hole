@@ -8,6 +8,9 @@ const { year, range } = location.search.includes("many") ? crowdedWorld() : cons
 const settings = {
   type: "settings", dailyTargetMs: 20 * MIN, dailyTargetMinutes: 20, idleThresholdMinutes: 5, storagePath: "/harness",
   crt: { mask: "slot", pitch: "fine", strength: 23, vignette: 35, effects: ["scanlines", "bloom"] },
+  // ?clock=12h|24h|auto (default auto); "system" is 12-hour here
+  clockFormat: new URLSearchParams(location.search).get("clock") ?? "auto",
+  systemH12: true,
 }
 const send = (m: unknown) => setTimeout(() => window.postMessage(m, "*"), 30)
 
@@ -26,6 +29,7 @@ year.colors = { projects: {}, languages: {} }
     console.log("[harness] webview →", m.type, m)
     if (m.type === "ready") { send(settings); send({ type: "year", ...year }) }
     if (m.type === "requestYear") send({ type: "year", ...year })
+    if (m.type === "updateClockFormat") { settings.clockFormat = m.value; send(settings) }
     if (m.type === "setColor") {
       const key = m.kind === "project" ? "projects" : "languages"
       if (m.mark === null) delete year.colors[key][m.id]

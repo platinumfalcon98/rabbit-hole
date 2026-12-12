@@ -11,7 +11,7 @@ import {
   CONTENT_TOP, FOOTER_H, FRAME_INSET, FRAME_RADIUS, GAP, HEADER_H, PAGE_BOTTOM, PAGE_H, PAGE_TOP, PAGE_W, PAGE_X,
   ROW, Section, TITLE_H, reportPages, texturePolys,
 } from "./exportLayout"
-import { clock, dstr, fmt, hhmm, hours, pct, shortDate } from "./format"
+import { clock, clock12, dstr, fmt, hhmmSpan, hours, pct, shortDate } from "./format"
 import { colGap, runs, tapeTicks } from "./layout"
 import { ellipsize, pdfSafe, ttfCoverage } from "./textFit"
 
@@ -204,7 +204,7 @@ function tiles(doc: Doc, d: ExportData, y: number, s: Section): void {
 
 function tape(doc: Doc, d: ExportData, y: number, s: Section): void {
   const t = d.tapes!.report
-  box(doc, y, s, "day", `${hhmm(t.win.startMin)}–${hhmm(t.win.endMin)}, ${t.win.cellMin}-minute cells`)
+  box(doc, y, s, "day", `${hhmmSpan(t.win.startMin, t.win.endMin)}, ${t.win.cellMin}-minute cells`)
   const x0 = PAGE_X + 12
   const w = W - 24
   const cw = w / t.cells.length
@@ -274,10 +274,15 @@ function projects(doc: Doc, d: ExportData, y: number, s: Section): void {
     s.more ? `… and ${s.more} more` : "")
 }
 
+// The start and end columns: "23:59", or "12:59 pm" in 12-hour (the table
+// would ellipsize anything wider).
+export const sessionTimeWidth = (h12: boolean): number => (h12 ? 48 : 40)
+
 function sessions(doc: Doc, d: ExportData, y: number, s: Section): void {
   box(doc, y, s, "sessions")
   const all = d.sel === "all"
-  const cols: Col[] = [{ w: 40 }, { w: 40 }, { w: 50, right: true }, { w: 0 }, ...(all ? [{ w: 110 }] : [])]
+  const tw = sessionTimeWidth(clock12())
+  const cols: Col[] = [{ w: tw }, { w: tw }, { w: 50, right: true }, { w: 0 }, ...(all ? [{ w: 110 }] : [])]
   table(doc, y, cols, ["start", "end", "active", "languages", ...(all ? ["project"] : [])],
     d.sessions.slice(0, s.rows).map(x => [clock(x.start), clock(x.end), fmt(x.activeMs), x.languages.join(", ") || "—", ...(all ? [x.project] : [])]),
     s.more ? `… and ${s.more} more sessions` : "",

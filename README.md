@@ -54,7 +54,7 @@ day or range from the calendar.
 | **Overview** | Active time and sessions, the day on a 15-minute tape, the target meter, the streak, lines per day, languages, files changed and sessions. A range shows a column per day and where an average day's time lands. |
 | **Activity** | The past 12 months: active days, total time, longest streak, most active day, a heatmap, and each project's share. |
 | **Projects** | One card per project: today, its streak, the last 14 days, and its own daily target. |
-| **Settings** | Daily target, idle threshold, the CRT display, your data, and export. |
+| **Settings** | Daily target, idle threshold, clock format, the CRT display, your data, and export. |
 
 Hover a project or language anywhere on the overview to narrow every panel to it.
 
@@ -161,6 +161,7 @@ does not track anything itself, so the extension is what you need installed.
 |---------|---------|--------------|
 | `rabbithole.dailyTargetMinutes` | 20 | Daily active-coding target (1–1440). Days that reach it extend your streak. |
 | `rabbithole.idleThresholdMinutes` | 5 | Minutes of inactivity before the active timer pauses (1–60). |
+| `rabbithole.clockFormat` | `auto` | Times of day in 12- or 24-hour: `auto` follows your operating system's clock setting (Windows Region, macOS 24-hour time, GNOME clock format, else your locale; over SSH or in a container, VS Code's display language), or pick `12h` or `24h`. |
 | `rabbithole.crt.mask` | `slot` | Phosphor mask: `slot`, `grille`, `shadow` or `off`. |
 | `rabbithole.crt.pitch` | `fine` | Size of the mask's cells: `fine`, `medium` or `coarse`. |
 | `rabbithole.crt.strength` | 23 | How strongly the mask darkens the screen (0–100). |

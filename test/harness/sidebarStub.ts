@@ -7,6 +7,9 @@ const w = location.search.includes("many") ? crowdedWorld() : consistent(sampleW
 const settings = {
   type: "settings", dailyTargetMs: 20 * MIN, dailyTargetMinutes: 20, idleThresholdMinutes: 5, storagePath: "/harness",
   crt: { mask: "slot", pitch: "fine", strength: 23, vignette: 35, effects: ["scanlines", "bloom"] },
+  // ?clock=12h|24h|auto (default auto); "system" is 12-hour here
+  clockFormat: new URLSearchParams(location.search).get("clock") ?? "auto",
+  systemH12: true,
 }
 const send = (m: unknown) => setTimeout(() => window.postMessage(m, "*"), 30)
 

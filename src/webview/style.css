@@ -272,8 +272,9 @@ legend b { color: var(--chrome); font-weight: 600; }
 
 /* sessions and days as a log */
 .log { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.log li { display: grid; grid-template-columns: 7.6em 4.2em minmax(0, 1fr); gap: 10px; }
-.log.multi li { grid-template-columns: 7.6em 4.2em minmax(0, 1fr) 7.5em; }
+.log li { display: grid; grid-template-columns: var(--when, 7.6em) 4.2em minmax(0, 1fr); gap: 10px; }
+/* the project name gives way first when narrow (it ellipsizes; the tooltip names it), so a 12-hour time column still fits */
+.log.multi li { grid-template-columns: var(--when, 7.6em) 4.2em minmax(3em, 1fr) minmax(2.2em, 7.5em); }
 .log .when { color: var(--ink-dim); }
 .log .dur { text-align: right; font-variant-numeric: tabular-nums; }
 .log .dur.z { color: var(--ink-mute); }

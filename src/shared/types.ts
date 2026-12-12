@@ -121,6 +121,8 @@ export type MiniMessage = { type: "ready" } | { type: "openDashboard" } | { type
 export type CrtMask = "slot" | "grille" | "shadow" | "off"
 export type CrtPitch = "fine" | "medium" | "coarse"
 export type CrtEffect = "scanlines" | "bloom" | "convergence" | "roll" | "flicker"
+// auto follows the operating system's 12/24-hour setting
+export type ClockFormat = "auto" | "12h" | "24h"
 export interface CrtSettings {
   mask: CrtMask
   pitch: CrtPitch
@@ -132,7 +134,7 @@ export interface CrtSettings {
 // ── Message Protocol ──────────────────────────────────────────────────────
 
 export type ExtensionMessage =
-  | { type: "settings"; dailyTargetMs: number; dailyTargetMinutes: number; idleThresholdMinutes: number; storagePath: string; crt: CrtSettings; lineNotes?: string[] }
+  | { type: "settings"; dailyTargetMs: number; dailyTargetMinutes: number; idleThresholdMinutes: number; storagePath: string; crt: CrtSettings; clockFormat: ClockFormat; systemH12: boolean; lineNotes?: string[] }
   | ({ type: "year" } & YearPayload)
   | ({ type: "range"; for?: "export" } & RangePayload)   // for: the export dialog's own fetch, which the dashboard ignores
   | { type: "rangeRefused"; from: string; to: string; for?: "export" }
@@ -150,6 +152,7 @@ export type WebviewMessage =
   | { type: "writeFile"; kind: "jpg" | "pdf"; base64: string; name: string }
   | { type: "updateSetting"; key: "dailyTargetMinutes" | "idleThresholdMinutes"; value: number }
   | { type: "updateProjectSetting"; projectId: string; key: "dailyTargetMinutes"; value: number | null }
+  | { type: "updateClockFormat"; value: ClockFormat }
   | { type: "updateCrtSetting"; key: "mask" | "pitch" | "strength" | "vignette" | "effects"; value: string | number | string[] }
   | { type: "setColor"; kind: "project" | "language"; id: string; mark: number | null }   // null: back to automatic
   | { type: "revealStorage" }

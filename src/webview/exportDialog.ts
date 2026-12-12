@@ -229,5 +229,7 @@ export function initExport(s: Store, p: (m: WebviewMessage) => void): void {
       fetchData()
       render()
     }
+    // the clock format changed: the preview's times follow it
+    if (change === "settings" && isOpen() && !busy) render()
   })
 }

@@ -3,6 +3,7 @@
 import { Span, exportData } from "../../src/webview/exportModel"
 import { reportPdf } from "../../src/webview/reportPdf"
 import { cardFontsReady, drawCard } from "../../src/webview/shareCard"
+import { setClock12 } from "../../src/webview/format"
 import { crowdedWorld, sampleWorld, world } from "../helpers/exportFixtures"
 
 const sample = sampleWorld()
@@ -20,6 +21,8 @@ export const CASES: [string, { year: any; range: any }, string, Span][] = [
 ]
 
 async function main(): Promise<void> {
+  // ?h12: times on the cards and reports in 12-hour
+  setClock12(location.search.includes("h12"))
   await cardFontsReady()
   const host = document.getElementById("cards")!
   for (const [label, w, sel, span] of CASES) {

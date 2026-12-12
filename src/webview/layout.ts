@@ -1,6 +1,6 @@
 // Layout arithmetic for the text charts. Pure, so the width rules are tested
 // without a browser.
-import { MIN, MON, WD, fromKey, pad2 } from "./format"
+import { MIN, MON, WD, clock12, fromKey, hour12, meridiem, pad2 } from "./format"
 import type { TapeWindow } from "./model"
 
 export const TAPE_GLYPHS = ["·", "░", "▒", "▓", "█"]
@@ -20,11 +20,32 @@ export function tapeCellCount(windowMin: number, maxCells: number): number {
 }
 
 // One label per hour; every other one when a long window meets a narrow tape.
-export function tapeTicks(win: TapeWindow, maxCells: number): string[] {
+// minStep: a sparser step the row's measured width asks for (tickStep).
+export function tapeTicks(win: TapeWindow, maxCells: number, h12 = clock12(), minStep = 1): string[] {
   const n = Math.round((win.endMin - win.startMin) / 60)
-  const step = n > (maxCells <= 24 ? 12 : 18) ? 2 : 1
+  const step = Math.max(minStep, n > (maxCells <= 24 ? 12 : 18) ? 2 : 1)
   const first = win.startMin / 60
-  return Array.from({ length: n }, (_, i) => (i % step === 0 ? pad2(first + i) : ""))
+  let last: string | null = null
+  return Array.from({ length: n }, (_, i) => {
+    if (i % step !== 0) return ""
+    const h = first + i
+    if (!h12) return pad2(h)
+    // 12-hour: "7a 8 9 … 12p 1 2" — the suffix only where am/pm changes, so a
+    // label stays within three characters on the narrowest tape
+    const ap = meridiem(h)
+    const label = `${hour12(h)}${ap === last ? "" : ap[0]}`
+    last = ap
+    return label
+  })
+}
+
+// Hours between labels so each has room for its widest text plus half a character:
+// "07" in 24-hour, "12p" in 12-hour. Steps divide the day evenly.
+const TICK_STEPS = [1, 2, 3, 4, 6, 12]
+export function tickStep(hours: number, rowPx: number, charPx: number, h12: boolean): number {
+  const need = ((h12 ? 3 : 2) + 0.5) * charPx
+  const perHour = rowPx / Math.max(1, hours)
+  return TICK_STEPS.find(s => perHour * s >= need) ?? 12
 }
 
 export function tapeKey(win: TapeWindow, average: boolean): string {

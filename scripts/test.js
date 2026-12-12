@@ -80,6 +80,12 @@ const SUITES = [
     env: { TZ: "America/New_York" },
   },
   {
+    name: "clock",
+    entry: "test/webview.clock.test.ts",
+    alias: { format: "src/webview/format.ts", layout: "src/webview/layout.ts", clockFormat: "src/shared/clockFormat.ts" },
+  },
+  { name: "systemclock", entry: "test/shared.systemClock.test.ts", alias: { systemClock: "src/dashboard/systemClock.ts" } },
+  {
     name: "view",
     entry: "test/webview.view.test.ts",
     alias: {

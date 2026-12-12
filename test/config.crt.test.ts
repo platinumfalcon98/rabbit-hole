@@ -90,3 +90,35 @@ describe("CRT values written from the dashboard", () => {
     assert.strictEqual(crtSettingValue("colour", "red"), null)
   })
 })
+
+// @ts-ignore — esbuild alias to src/shared/config.ts
+import { clockFormatValue, getClockFormat } from "cfg"
+
+describe("clock format setting", () => {
+  it("defaults to auto, reads 12h and 24h, and falls back on anything else", () => {
+    assert.strictEqual(getClockFormat(), "auto")
+    v.__setConfig("clockFormat", "12h")
+    assert.strictEqual(getClockFormat(), "12h")
+    v.__setConfig("clockFormat", "24h")
+    assert.strictEqual(getClockFormat(), "24h")
+    for (const bad of ["12", "ampm", 12, null, true]) {
+      v.__setConfig("clockFormat", bad)
+      assert.strictEqual(getClockFormat(), "auto", String(bad))
+    }
+  })
+
+  it("only the three values may be written from the dashboard", () => {
+    assert.strictEqual(clockFormatValue("auto"), "auto")
+    assert.strictEqual(clockFormatValue("12h"), "12h")
+    assert.strictEqual(clockFormatValue("24h"), "24h")
+    assert.strictEqual(clockFormatValue("12H"), null)
+    assert.strictEqual(clockFormatValue(12), null)
+  })
+
+  it("package.json declares the setting with auto as its default", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"))
+    const p = pkg.contributes.configuration.properties["rabbithole.clockFormat"]
+    assert.strictEqual(p.default, "auto")
+    assert.deepStrictEqual(p.enum, ["auto", "12h", "24h"])
+  })
+})

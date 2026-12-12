@@ -1,7 +1,8 @@
 // Imports `vscode` — never import this from `src/webview/*`. It sits beside
 // types.ts, which IS webview-shared; the proximity invites the mistake.
 import * as vscode from "vscode"
-import type { ColorPicks, CrtEffect, CrtMask, CrtPitch, CrtSettings } from "./types"
+import { CLOCK_FORMATS } from "./clockFormat"
+import type { ClockFormat, ColorPicks, CrtEffect, CrtMask, CrtPitch, CrtSettings } from "./types"
 
 export const DAILY_TARGET_DEFAULT = 20
 export const SESSION_EXPIRY_MS = 60 * 60_000
@@ -84,6 +85,17 @@ export function crtSettingValue(key: string, value: unknown): CrtMask | CrtPitch
     default:
       return null
   }
+}
+
+// "auto" (the system's 12/24-hour setting), "12h" or "24h"; a hand-edited
+// value VS Code would squiggle reads as auto.
+export function getClockFormat(): ClockFormat {
+  return clockFormatValue(vscode.workspace.getConfiguration("rabbithole").get("clockFormat")) ?? "auto"
+}
+
+// What the dashboard may write: one of the three, or null.
+export function clockFormatValue(value: unknown): ClockFormat | null {
+  return CLOCK_FORMATS.includes(value as ClockFormat) ? (value as ClockFormat) : null
 }
 
 // colors.ts's MARKS (6 palette colours × 4 textures); the webview can't be imported here.

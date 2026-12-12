@@ -3,7 +3,7 @@
 import type { ActivitySession } from "../shared/types"
 import { Names, Paint, langPaint } from "./colors"
 import { $, el, keyBox } from "./dom"
-import { clock, dstr, fmt, plural, shortDate, weekday } from "./format"
+import { clock12, clockSpan, dstr, fmt, plural, shortDate, weekday } from "./format"
 import type { DayView, Focus } from "./model"
 import { hlOf } from "./focus"
 import { bindTip, tipLine, tipSub } from "./tooltip"
@@ -45,11 +45,15 @@ export function renderSessions(sessions: ActivitySession[], o: LogOpts): void {
   host.classList.remove("daylog")
   host.classList.toggle("multi", o.multi)
   const f = o.focus
-  host.replaceChildren(...sessions.map(s => {
+  // 12-hour spans vary in length ("8:41–9:58 am", "10:20 am–12:05 pm"); the
+  // column takes the longest one shown, in characters of the monospace font
+  const whens = sessions.map(s => clockSpan(s.startTime, s.endTime ?? o.now))
+  if (clock12() && sessions.length) host.style.setProperty("--when", `${Math.max(...whens.map(w => w.length))}ch`)
+  else host.style.removeProperty("--when")
+  host.replaceChildren(...sessions.map((s, i) => {
     const off = !!f && (f.kind === "project" ? s.projectId !== f.id : !s.languages?.[f.id])
     const li = el("li", off ? "dim" : null)
-    const end = s.endTime ?? o.now
-    li.append(el("span", "when", `${clock(s.startTime)}–${clock(end)}`), el("span", "dur", fmt(s.activeTime)), sessionBar(s, o))
+    li.append(el("span", "when", whens[i]), el("span", "dur", fmt(s.activeTime)), sessionBar(s, o))
     if (o.multi && s.projectId) {
       const pj = el("span", "pj")
       pj.dataset.hl = "p:" + s.projectId
@@ -58,7 +62,7 @@ export function renderSessions(sessions: ActivitySession[], o: LogOpts): void {
     }
     const langs = Object.entries(s.languages ?? {}).sort((a, b) => b[1] - a[1])
     bindTip(li, () => [
-      tipLine(`${fmt(s.activeTime)} active`, `${clock(s.startTime)}–${clock(end)}` + (o.multi && s.projectId ? ` · ${o.names.project(s.projectId)}` : "")),
+      tipLine(`${fmt(s.activeTime)} active`, whens[i] + (o.multi && s.projectId ? ` · ${o.names.project(s.projectId)}` : "")),
       ...langs.map(([name, ms]) => tipSub(`${name} ${fmt(ms)}`)),
     ])
     return li
@@ -70,6 +74,7 @@ export function renderDays(days: DayView[], o: DaysOpts): void {
   const host = $("log")
   host.classList.add("daylog")
   host.classList.remove("multi")
+  host.style.removeProperty("--when")
   const f = o.focus
   const maxDay = Math.max(1, ...days.map(d => d.whole.activeMs))
   host.replaceChildren(...days.slice().reverse().map(d => {
@@ -99,7 +104,7 @@ export function renderDays(days: DayView[], o: DaysOpts): void {
       if (!ms) return [tipLine("no activity", dstr(d.date))]
       const ss = d.shown.sessions
       const out = [tipLine(`${fmt(ms)} active`, (f ? `${o.focusName} · ` : "") + dstr(d.date))]
-      if (ss.length) out.push(tipSub(`${plural(ss.length, "session")}, ${clock(ss[0].startTime)}–${clock(ss[ss.length - 1].endTime ?? o.now)}`))
+      if (ss.length) out.push(tipSub(`${plural(ss.length, "session")}, ${clockSpan(ss[0].startTime, ss[ss.length - 1].endTime ?? o.now)}`))
       if (o.multi) for (const [id, v] of o.byProject(d.date)) out.push(tipSub(`${o.names.project(id)} ${fmt(v)}`))
       else for (const l of d.shown.languages.slice(0, 3)) out.push(tipSub(`${l.name} ${fmt(l.ms)}`))
       return out

@@ -1,12 +1,15 @@
 // The settings tab: tracking, the CRT, your data, danger, and an output
 // console that shows what each action actually did (host actionResult lines).
-import type { CrtEffect, WebviewMessage } from "../shared/types"
+import type { ClockFormat, CrtEffect, WebviewMessage } from "../shared/types"
+import { CLOCK_FORMATS } from "../shared/clockFormat"
 import { applyCrt } from "./crt"
 import { $, el, press } from "./dom"
 import type { Change, Store } from "./state"
 import { setSaved, wireSteppers } from "./stepper"
 
 type Post = (m: WebviewMessage) => void
+
+const CLOCK_LABEL: Record<ClockFormat, string> = { auto: "system", "12h": "12-hour", "24h": "24-hour" }
 
 // what each button is doing, in plain words; the host's actionResult says how it went
 const ACTIONS: Record<string, { cmd: string; run: (post: Post, openExport: () => void) => void }> = {
@@ -37,6 +40,9 @@ export function initSettings(store: Store, post: Post, openExport: () => void): 
       post({ type: "updateCrtSetting", key: "effects", value })
     } else if (key === "mask" || key === "pitch") {
       post({ type: "updateCrtSetting", key, value: v })
+    } else if (key === "clock" && CLOCK_FORMATS.includes(v as ClockFormat) && v !== store.settings?.clockFormat) {
+      post({ type: "updateClockFormat", value: v as ClockFormat })
+      store.note("ok", `clock set to ${CLOCK_LABEL[v as ClockFormat]}`)
     }
   })
   for (const key of ["strength", "vignette"] as const) {
@@ -95,8 +101,10 @@ export function renderSettings(store: Store, change: Change | "tab"): void {
       const key = g.dataset.key
       press(g, b => (key === "effects"
         ? s.crt.effects.includes(b.dataset.v as CrtEffect)
-        : b.dataset.v === (key === "mask" ? s.crt.mask : s.crt.pitch)))
+        : b.dataset.v === (key === "mask" ? s.crt.mask : key === "pitch" ? s.crt.pitch : s.clockFormat)))
     })
+    // what "system" means on this machine right now
+    $("clock-sys").textContent = ` · ${s.systemH12 ? "12h" : "24h"}`
     for (const key of ["strength", "vignette"] as const) {
       const slider = $<HTMLInputElement>(key)
       if (document.activeElement !== slider) {

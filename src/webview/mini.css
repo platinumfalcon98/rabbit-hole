@@ -87,7 +87,6 @@ body { padding: 12px 12px 18px; }
   body { padding-inline: 8px; }
   .days { grid-template-columns: repeat(7, 1fr); }
   .days span:nth-child(-n+7) { display: none; }
-  .mini .ticks span:nth-child(even) { visibility: hidden; }
   .cols, .dlabels { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .cols .axis, .dlabels .gap { display: none; }
   .plist .pct { display: none; }

@@ -3,7 +3,8 @@ import * as os from "os"
 import * as vscode from "vscode"
 import { ExportExt, safeFileName } from "../shared/exportName"
 import { ExtensionMessage, WebviewMessage } from "../shared/types"
-import { colorPicksWith, crtSettingValue, getColorPicks, getCrtSettings, getDailyTargetMinutes, getDailyTargetMs, getIdleThresholdMs } from "../shared/config"
+import { clockFormatValue, colorPicksWith, crtSettingValue, getClockFormat, getColorPicks, getCrtSettings, getDailyTargetMinutes, getDailyTargetMs, getIdleThresholdMs } from "../shared/config"
+import { systemClock } from "./systemClock"
 import {
   PROJECTS_KEY,
   SnapshotSummary,
@@ -102,6 +103,18 @@ export function handleMessage(
         .then(
           () => sendSettings(storage, panel),
           err => tell(panel, false, `Rabbit Hole: Couldn't save the display setting (${err instanceof Error ? err.message : String(err)}).`),
+        )
+      break
+    }
+
+    case "updateClockFormat": {
+      const value = clockFormatValue(msg.value)
+      if (value === null) break
+      vscode.workspace.getConfiguration("rabbithole")
+        .update("clockFormat", value, vscode.ConfigurationTarget.Global)
+        .then(
+          () => sendSettings(storage, panel),
+          err => tell(panel, false, `Rabbit Hole: Couldn't save the clock format (${err instanceof Error ? err.message : String(err)}).`),
         )
       break
     }
@@ -326,6 +339,8 @@ export function sendSettings(storage: StorageService, panel: Poster): void {
     idleThresholdMinutes: Math.round(getIdleThresholdMs() / 60_000),
     storagePath: storage.getStoragePath(),
     crt: getCrtSettings(),
+    clockFormat: getClockFormat(),
+    systemH12: systemClock.h12,
     lineNotes: lineNotes.current(dateKey(new Date())),
   })
 }

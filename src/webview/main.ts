@@ -128,6 +128,7 @@ initTooltip($("tip"))
 initCrt()
 $("brand").append(carrotSvg(2))
 store.on(change => {
+  // the store has already applied the clock format (state.ts), so the render redraws every time in it
   if (change === "settings" && store.settings) applyCrt(store.settings.crt)
   render(change)
 })

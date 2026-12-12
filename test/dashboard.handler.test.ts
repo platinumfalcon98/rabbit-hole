@@ -116,6 +116,37 @@ describe("CRT writes", () => {
   })
 })
 
+describe("clock format", () => {
+  const cfg = () => v.workspace.getConfiguration("rabbithole")
+
+  it("settings carry the chosen format and what the system uses", () => {
+    handleMessage({ type: "ready" } as any, store(), panel)
+    const s = posted.find(m => m.type === "settings")
+    assert.strictEqual(s.clockFormat, "auto")
+    assert.strictEqual(typeof s.systemH12, "boolean")
+  })
+
+  it("a choice from the dashboard is written and the settings resent", async () => {
+    handleMessage({ type: "updateClockFormat", value: "12h" } as any, store(), panel)
+    await settle()
+    assert.strictEqual(cfg().get("clockFormat"), "12h")
+    assert.strictEqual(posted.find(m => m.type === "settings")?.clockFormat, "12h")
+  })
+
+  it("anything but the three values is never written", async () => {
+    const before = cfg().get("clockFormat")
+    for (const value of ["ampm", "12H", 12, null]) handleMessage({ type: "updateClockFormat", value } as any, store(), panel)
+    await settle()
+    assert.strictEqual(cfg().get("clockFormat"), before)
+    assert.deepStrictEqual(types(), [])
+  })
+
+  it("a change made in settings.json sends settings only", () => {
+    onConfigChanged((s: string) => s === "rabbithole" || s === "rabbithole.clockFormat", store(), panel)
+    assert.deepStrictEqual(types(), ["settings"])
+  })
+})
+
 describe("colour picks", () => {
   const cfg = () => v.workspace.getConfiguration("rabbithole")
 

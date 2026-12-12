@@ -41,15 +41,51 @@ export function fmt(ms: number): string {
 // Past ten hours the minutes are noise.
 export const hours = (ms: number): string => (ms >= 10 * HOUR ? `${Math.round(ms / HOUR)}h` : fmt(ms))
 
-// Minutes since midnight as HH:MM, rounded first so 59.6 is 01:00, never 00:60.
-export function hhmm(minutes: number): string {
-  const m = Math.round(minutes)
-  return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`
+// The page's clock format, from the settings message (rabbithole.clockFormat,
+// "auto" resolved on the host). Module state, like a locale: every time of day
+// on the page follows it, and the page redraws when it changes.
+let twelve = false
+export const setClock12 = (h12: boolean): void => { twelve = h12 }
+export const clock12 = (): boolean => twelve
+
+// 0–23 as a 12-hour hour: 0 and 12 are both 12.
+export const hour12 = (h: number): number => (h % 12 === 0 ? 12 : h % 12)
+export const meridiem = (h: number): "am" | "pm" => (h % 24 < 12 ? "am" : "pm")
+
+function hm(h: number, m: number, h12: boolean): string {
+  return h12 ? `${hour12(h)}:${pad2(m)} ${meridiem(h)}` : `${pad2(h)}:${pad2(m)}`
 }
 
-export function clock(unixMs: number): string {
+// Minutes since midnight as 07:05 or 7:05 am, rounded first so 59.6 is 01:00,
+// never 00:60. The end of the day, 1440, is 24:00, or 12:00 am.
+export function hhmm(minutes: number, h12 = twelve): string {
+  const m = Math.round(minutes)
+  const h = Math.floor(m / 60)
+  return h12 ? hm(h % 24, m % 60, true) : hm(h, m % 60, false)
+}
+
+export function clock(unixMs: number, h12 = twelve): string {
   const d = new Date(unixMs)
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  return hm(d.getHours(), d.getMinutes(), h12)
+}
+
+// "8:41–9:58 am": in 12-hour a span names am/pm once when both ends share it,
+// so it stays close to the 24-hour width. sameHalf: same day, same am/pm.
+function span(a: string, b: string, sameHalf: boolean, h12: boolean): string {
+  return h12 && sameHalf ? `${a.slice(0, -3)}–${b}` : `${a}–${b}`
+}
+
+export function clockSpan(fromMs: number, toMs: number, h12 = twelve): string {
+  const a = new Date(fromMs)
+  const b = new Date(toMs)
+  const same = a.toDateString() === b.toDateString() && meridiem(a.getHours()) === meridiem(b.getHours())
+  return span(clock(fromMs, h12), clock(toMs, h12), same, h12)
+}
+
+// minutes since midnight; the end of the day (1440) is the next day's 12 am
+export function hhmmSpan(fromMin: number, toMin: number, h12 = twelve): string {
+  const half = (m: number) => Math.floor(Math.round(m) / 720)
+  return span(hhmm(fromMin, h12), hhmm(toMin, h12), half(fromMin) === half(toMin), h12)
 }
 
 export function dstr(key: string): string {

@@ -7,7 +7,8 @@ import { projectPaint } from "./colors"
 import { applyCrt, initCrt } from "./crt"
 import { $, el, keyBox } from "./dom"
 import { keepFocus, wireFocus } from "./focus"
-import { HOUR, clock, fmt, weekday } from "./format"
+import { resolveH12 } from "../shared/clockFormat"
+import { HOUR, clock, fmt, setClock12, weekday } from "./format"
 import { MiniView, miniView } from "./miniModel"
 import { initTape, setTape } from "./tape"
 import { bindTip, initTooltip, tipLine } from "./tooltip"
@@ -123,8 +124,12 @@ function render(): void {
 
 window.addEventListener("message", (e: MessageEvent<ExtensionMessage>) => {
   const m = e.data
-  if (m.type === "settings") applyCrt(m.crt)
-  else if (m.type === "mini") {
+  if (m.type === "settings") {
+    applyCrt(m.crt)
+    setClock12(resolveH12(m.clockFormat, m.systemH12))
+    // settings come before the first mini message; after that, redraw in the new format
+    if (year) render()
+  } else if (m.type === "mini") {
     year = m.year
     logs = m.logs
     render()

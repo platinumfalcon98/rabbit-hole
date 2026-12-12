@@ -193,3 +193,22 @@ describe("line notes in the console", () => {
     assert.deepStrictEqual(s.console, [])
   })
 })
+
+// @ts-ignore — the same format.ts the store bundles
+import { clock12, setClock12 } from "../src/webview/format"
+
+describe("clock format", () => {
+  const settings = (clockFormat: string, systemH12: boolean): any => ({ type: "settings", dailyTargetMs: 0, dailyTargetMinutes: 20, idleThresholdMinutes: 5, storagePath: "", crt: {}, clockFormat, systemH12 })
+  // the export dialog listens before main.ts does; every listener must already see the new format
+  it("is applied before any listener hears of the settings", () => {
+    const s2 = new Store(() => {})
+    setClock12(false)
+    const seen: boolean[] = []
+    s2.on((c: string) => { if (c === "settings") seen.push(clock12()) })
+    s2.receive(settings("12h", false))
+    s2.receive(settings("auto", false))
+    s2.receive(settings("auto", true))
+    s2.receive(settings("24h", true))
+    assert.deepStrictEqual(seen, [true, false, true, false])
+  })
+})

@@ -7,6 +7,7 @@ import { handleMessage, onConfigChanged, postYear, sendSettings } from "./dashbo
 import { buildLive } from "./dashboard/payloads"
 import { handleMiniMessage, onMiniConfigChanged, postMini } from "./dashboard/miniHandler"
 import { lineNotes } from "./tracker/lineNotes"
+import { systemClock } from "./dashboard/systemClock"
 import { MirrorService } from "./tracker/mirrorService"
 import { getDailyTargetMs } from "./shared/config"
 import { statusText } from "./shared/statusText"
@@ -130,6 +131,23 @@ export function activate(context: vscode.ExtensionContext): void {
       if (miniPanel.visible) onMiniConfigChanged(section => e.affectsConfiguration(section), storage, miniPanel)
     })
   )
+
+  // rabbithole.clockFormat "auto" follows the system's 12/24-hour setting. It is
+  // read at start-up and again when the window regains focus (the user may have
+  // just changed it; one cheap command, at most every 5 s); open views redraw if it changed.
+  systemClock.setUi(vscode.env.remoteName, vscode.env.language)
+  let clockReadAt = 0
+  const readSystemClock = (): void => {
+    if (Date.now() - clockReadAt < 5_000) return
+    clockReadAt = Date.now()
+    systemClock.refresh().then(changed => {
+      if (!changed) return
+      if (DashboardPanel.currentPanel) sendSettings(storage, DashboardPanel.currentPanel)
+      if (miniPanel.visible) sendSettings(storage, miniPanel)
+    }, () => { /* detectSystemH12 never rejects; the locale answer stays */ })
+  }
+  readSystemClock()
+  context.subscriptions.push(vscode.window.onDidChangeWindowState(st => { if (st.focused) readSystemClock() }))
 
   context.subscriptions.push(
     vscode.commands.registerCommand("rabbithole.openDashboard", () => openDashboard()),

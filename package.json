@@ -88,6 +88,21 @@
           "maximum": 60,
           "description": "Pause the active timer after this many minutes with no activity."
         },
+        "rabbithole.clockFormat": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "12h",
+            "24h"
+          ],
+          "enumDescriptions": [
+            "Follow your operating system's clock (Windows Region settings, macOS 24-hour time, GNOME clock format), else your locale. In a WSL window it reads the Windows setting; over SSH or in a container it follows VS Code's display language.",
+            "12-hour clock: 2:30 pm.",
+            "24-hour clock: 14:30."
+          ],
+          "default": "auto",
+          "description": "How times of day are shown in the dashboard, the sidebar and exports."
+        },
         "rabbithole.crt.mask": {
           "type": "string",
           "enum": [
