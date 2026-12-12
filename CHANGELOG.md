@@ -2,7 +2,7 @@
 
 All notable changes to Rabbit Hole. This project follows [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] — 2026-12-12
 
 ### Added
 
@@ -16,6 +16,13 @@ All notable changes to Rabbit Hole. This project follows [semantic versioning](h
 
 ### Fixed
 
+- A laptop that went to sleep counted the whole time asleep as active time once it woke.
+  Now the session pauses when the idle timer would have run out, and a sleep longer than an
+  hour closes it.
+- Lines written in linked git worktrees outside the workspace (`git worktree add ../repo-x`,
+  as some agents do) weren't counted. They are now credited to the main project, and only
+  one VS Code window counts a worktree that several have open.
+- Several VS Code windows writing the stats mirror at once could leave a half-written file.
 - In a narrow dashboard, a session row with a project name ran past the edge of its card.
 
 ## [0.6.1] — 2026-10-17
