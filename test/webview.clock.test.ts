@@ -5,7 +5,7 @@ import * as assert from "node:assert"
 // @ts-ignore — esbuild alias to src/webview/format.ts
 import { clock, clock12, clockSpan, hhmm, hhmmSpan, setClock12 } from "format"
 // @ts-ignore — esbuild alias to src/webview/layout.ts
-import { tapeTicks, tickStep } from "layout"
+import { meridiemBands, tapeTicks, tickStep } from "layout"
 // @ts-ignore — esbuild alias to src/shared/clockFormat.ts
 import { gnomeIs12h, localeIs12h, macIs12h, posixLocale, regValue, resolveH12, windowsIs12h } from "clockFormat"
 
@@ -138,6 +138,35 @@ describe("tick spacing from the tape's width", () => {
     assert.deepStrictEqual(tapeTicks(day, 24, true, 3).filter(Boolean), ["7a", "10", "1p", "4"])
     assert.deepStrictEqual(tapeTicks(day, 24, false, 2).filter(Boolean), ["07", "09", "11", "13", "15", "17"])
     assert.strictEqual(tapeTicks(day, 24, true, 2).length, 12)
+  })
+})
+
+describe("am/pm band under the 12-hour ticks", () => {
+  const day = { startMin: 420, endMin: 1140, cells: 48, cellMin: 15 }
+
+  it("splits the hour columns at noon", () => {
+    assert.deepStrictEqual(meridiemBands(day), [{ half: "am", from: 0, span: 5 }, { half: "pm", from: 5, span: 7 }])
+  })
+
+  it("covers a whole day, and a window that starts after midnight's half", () => {
+    const whole = { startMin: 0, endMin: 1440, cells: 24, cellMin: 60 }
+    assert.deepStrictEqual(meridiemBands(whole), [{ half: "am", from: 0, span: 12 }, { half: "pm", from: 12, span: 12 }])
+    const late = { startMin: 780, endMin: 1380, cells: 20, cellMin: 30 }
+    assert.deepStrictEqual(meridiemBands(late), [{ half: "pm", from: 0, span: 10 }])
+  })
+
+  it("spans add up to the tick count, so the band lines up with the labels", () => {
+    for (let start = 0; start < 24; start++) {
+      const win = { startMin: start * 60, endMin: 1440, cells: 24, cellMin: 60 }
+      const bands = meridiemBands(win)
+      assert.strictEqual(bands.reduce((n: number, b: { span: number }) => n + b.span, 0), tapeTicks(win, 24, true).length)
+    }
+  })
+
+  it("with the band shown, the labels drop their a/p", () => {
+    assert.deepStrictEqual(tapeTicks(day, 48, true, 1, true), ["7", "8", "9", "10", "11", "12", "1", "2", "3", "4", "5", "6"])
+    assert.deepStrictEqual(tapeTicks(day, 24, true, 2, true).filter(Boolean), ["7", "9", "11", "1", "3", "5"])
+    assert.strictEqual(tapeTicks(day, 48, false, 1, true)[0], "07")   // 24-hour never has a band
   })
 })
 

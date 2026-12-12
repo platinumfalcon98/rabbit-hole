@@ -10,6 +10,9 @@ All notable changes to Rabbit Hole. This project follows [semantic versioning](h
   your operating system's clock setting by default, so a 12-hour Windows clock now shows
   "2:30 pm" even with a 24-hour region. Choose 12-hour or 24-hour yourself in
   Settings → display, or with `rabbithole.clockFormat`.
+- **am/pm band on the day chart.** In 12-hour mode a thin strip under the hour labels marks
+  the morning and the afternoon, in the dashboard and the sidebar, so the labels stay plain
+  numbers ("7 8 … 12 1 2").
 
 ### Fixed
 

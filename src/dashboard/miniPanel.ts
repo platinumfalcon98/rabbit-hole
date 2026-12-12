@@ -62,6 +62,7 @@ export class MiniPanel implements vscode.WebviewViewProvider {
     <div class="tape-wrap" id="tape-wrap">
       <div class="tape" id="tape" role="img" aria-label="Active time across the day"></div>
       <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <div class="ampm" id="ampm" aria-hidden="true" hidden></div>
     </div>
   </fieldset>
 

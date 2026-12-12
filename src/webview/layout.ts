@@ -21,7 +21,9 @@ export function tapeCellCount(windowMin: number, maxCells: number): number {
 
 // One label per hour; every other one when a long window meets a narrow tape.
 // minStep: a sparser step the row's measured width asks for (tickStep).
-export function tapeTicks(win: TapeWindow, maxCells: number, h12 = clock12(), minStep = 1): string[] {
+// banded: an am/pm band runs under the labels (meridiemBands), so 12-hour labels
+// are bare numbers. Only the dashboard and sidebar draw the band; exports don't.
+export function tapeTicks(win: TapeWindow, maxCells: number, h12 = clock12(), minStep = 1, banded = false): string[] {
   const n = Math.round((win.endMin - win.startMin) / 60)
   const step = Math.max(minStep, n > (maxCells <= 24 ? 12 : 18) ? 2 : 1)
   const first = win.startMin / 60
@@ -30,6 +32,7 @@ export function tapeTicks(win: TapeWindow, maxCells: number, h12 = clock12(), mi
     if (i % step !== 0) return ""
     const h = first + i
     if (!h12) return pad2(h)
+    if (banded) return String(hour12(h))
     // 12-hour: "7a 8 9 … 12p 1 2" — the suffix only where am/pm changes, so a
     // label stays within three characters on the narrowest tape
     const ap = meridiem(h)
@@ -37,6 +40,22 @@ export function tapeTicks(win: TapeWindow, maxCells: number, h12 = clock12(), mi
     last = ap
     return label
   })
+}
+
+// The am/pm band under 12-hour ticks: runs of hour columns, one per half of the
+// day the window touches, in the same columns as tapeTicks' labels.
+export interface MeridiemBand { half: "am" | "pm"; from: number; span: number }
+export function meridiemBands(win: TapeWindow): MeridiemBand[] {
+  const n = Math.round((win.endMin - win.startMin) / 60)
+  const first = win.startMin / 60
+  const bands: MeridiemBand[] = []
+  for (let i = 0; i < n; i++) {
+    const half = meridiem(first + i)
+    const last = bands[bands.length - 1]
+    if (last?.half === half) last.span++
+    else bands.push({ half, from: i, span: 1 })
+  }
+  return bands
 }
 
 // Hours between labels so each has room for its widest text plus half a character:

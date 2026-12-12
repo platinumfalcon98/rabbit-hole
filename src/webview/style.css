@@ -202,6 +202,14 @@ legend b { color: var(--chrome); font-weight: 600; }
 .tape span:hover, .tape span:focus-visible { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .tape .off { color: var(--ink-mute); opacity: .55; transform: none; }
 .ticks { display: grid; color: var(--ink-mute); font-size: 10.5px; margin-top: 4px; }
+/* am/pm band under 12-hour ticks: am dimmest, pm a step brighter, in every theme */
+.ampm { display: grid; color: var(--ink-mute); font-size: 10px; line-height: 1; margin-top: 3px; padding-bottom: 3px; }
+.ampm[hidden] { display: none; }
+.ampm > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ampm > div + div { padding-left: 3px; }
+.ampm i { display: block; height: 4px; }
+.ampm .am i { background: color-mix(in srgb, var(--ink-mute) 55%, var(--bg)); }
+.ampm .pm i { background: color-mix(in srgb, var(--ink-dim) 80%, var(--bg)); }
 /* one line always: a focus swaps in longer text, and a wrap would move the keys below it */
 .target { margin-top: 12px; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ghost { visibility: hidden; }

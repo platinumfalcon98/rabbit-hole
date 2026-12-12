@@ -3,7 +3,7 @@
 import type { ActivitySession } from "../shared/types"
 import { $, el, onWidth } from "./dom"
 import { clock12, fmt, hhmm, hhmmSpan } from "./format"
-import { TAPE_GLYPHS, tapeCellCount, tapeKey, tapeMaxCells, tapeTicks, tickStep } from "./layout"
+import { TAPE_GLYPHS, meridiemBands, tapeCellCount, tapeKey, tapeMaxCells, tapeTicks, tickStep } from "./layout"
 import { TapeCell, tapeCells, tapeWindow } from "./model"
 import { bindTip, tipLine, tipSub } from "./tooltip"
 
@@ -44,8 +44,10 @@ function drawTape(): void {
   const s = src
   const first = tapeWindow(s.base, 1, s.now)
   const row = $("ticks")
-  const step = tickStep(Math.round((first.endMin - first.startMin) / 60), row.clientWidth || width, charPx(row), clock12())
-  const drawKey = `${maxCells}:${step}`
+  // 12-hour draws the am/pm band, so its labels are bare numbers no wider than 24-hour's
+  const h12 = clock12()
+  const step = tickStep(Math.round((first.endMin - first.startMin) / 60), row.clientWidth || width, charPx(row), false)
+  const drawKey = `${maxCells}:${step}:${h12}`
   if (drawKey === drawnFor) return
   drawnFor = drawKey
   const win = tapeWindow(s.base, tapeCellCount(first.endMin - first.startMin, maxCells), s.now)
@@ -64,11 +66,27 @@ function drawTape(): void {
       : [tipSub(`${hhmm(c.startMin)} · idle`)]))
     return span
   }))
-  const ticks = tapeTicks(win, maxCells, clock12(), step)
+  const ticks = tapeTicks(win, maxCells, h12, step, true)
   row.style.gridTemplateColumns = `repeat(${ticks.length}, minmax(0, 1fr))`
   row.replaceChildren(...ticks.map(t => el("span", null, t)))
+  drawBand(h12 ? meridiemBands(win) : [], ticks.length)
   const key = document.getElementById("tape-key")
   if (key) key.textContent = tapeKey(win, average)
+}
+
+// A thin strip under the hour labels, dim for am and a step brighter for pm,
+// each half named once. Only in 12-hour: in 24-hour "14" already says afternoon.
+function drawBand(bands: ReturnType<typeof meridiemBands>, cols: number): void {
+  const band = document.getElementById("ampm")
+  if (!band) return
+  band.hidden = bands.length === 0
+  band.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`
+  band.replaceChildren(...bands.map(b => {
+    const seg = el("div", b.half)
+    seg.append(el("i"), el("span", null, b.half))
+    seg.style.gridColumn = `${b.from + 1} / span ${b.span}`
+    return seg
+  }))
 }
 
 export function initTape(): void {
